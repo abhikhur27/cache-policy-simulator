@@ -36,6 +36,19 @@ struct Result {
 
 using KeyBytes = std::unordered_map<int, long long>;
 
+int parseStrictInt(const std::string& raw, const std::string& label) {
+  if (raw.empty()) throw std::invalid_argument("Invalid " + label + ".");
+  size_t parsed = 0;
+  int value = 0;
+  try {
+    value = std::stoi(raw, &parsed);
+  } catch (const std::exception&) {
+    throw std::invalid_argument("Invalid " + label + ".");
+  }
+  if (parsed != raw.size()) throw std::invalid_argument("Invalid " + label + ".");
+  return value;
+}
+
 struct OptDiagnostics {
   size_t nextUseSlots = 0;
   size_t preprocessingKeys = 0;
@@ -164,8 +177,8 @@ std::vector<int> parseCapacities(const std::string& raw) {
   std::vector<int> capacities;
   if (raw.find('-') != std::string::npos) {
     const size_t dash = raw.find('-');
-    const int start = std::stoi(raw.substr(0, dash));
-    const int end = std::stoi(raw.substr(dash + 1));
+    const int start = parseStrictInt(raw.substr(0, dash), "capacity range");
+    const int end = parseStrictInt(raw.substr(dash + 1), "capacity range");
     if (start <= 0 || end <= 0) {
       throw std::invalid_argument("Capacity values must be positive.");
     }
@@ -182,7 +195,7 @@ std::vector<int> parseCapacities(const std::string& raw) {
   std::string token;
   while (std::getline(ss, token, ',')) {
     if (token.empty()) continue;
-    const int capacity = std::stoi(token);
+    const int capacity = parseStrictInt(token, "capacity");
     if (capacity <= 0) {
       throw std::invalid_argument("Capacity values must be positive.");
     }
@@ -1348,6 +1361,17 @@ bool runSelfTest() {
 
   const std::vector<int> capacities = parseCapacities("4,2,4,3");
   require(capacities == std::vector<int>({2, 3, 4}), "Capacity parsing should sort and dedupe values.");
+  auto requiresInvalid = [&require](const std::string& raw) {
+    try {
+      (void)parseCapacities(raw);
+    } catch (const std::invalid_argument&) {
+      return;
+    }
+    require(false, "Malformed numeric capacity input should be rejected: " + raw);
+  };
+  requiresInvalid("2x,3");
+  requiresInvalid("2-3x");
+  requiresInvalid("2--3");
 
   std::istringstream traceStream(std::string("\xEF\xBB\xBF") + "1,2,3\n2 1");
   const std::vector<int> parsedTrace = parseTrace(traceStream);
