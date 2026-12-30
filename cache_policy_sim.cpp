@@ -945,7 +945,7 @@ CommandLineOptions parseOptions(int argc, char* argv[]) {
       if (index + 1 >= argc) {
         throw std::invalid_argument("Missing integer value after --phase-window.");
       }
-      options.phaseWindow = std::stoi(argv[++index]);
+      options.phaseWindow = parseStrictInt(argv[++index], "phase window");
       if (options.phaseWindow <= 0) {
         throw std::invalid_argument("Phase window must be positive.");
       }
@@ -955,7 +955,7 @@ CommandLineOptions parseOptions(int argc, char* argv[]) {
       if (index + 1 >= argc) {
         throw std::invalid_argument("Missing integer value after --phase-warmup.");
       }
-      options.phaseWarmup = std::stoi(argv[++index]);
+      options.phaseWarmup = parseStrictInt(argv[++index], "phase warm-up length");
       if (options.phaseWarmup <= 0) {
         throw std::invalid_argument("Phase warm-up length must be positive.");
       }
@@ -965,7 +965,7 @@ CommandLineOptions parseOptions(int argc, char* argv[]) {
       if (index + 1 >= argc) {
         throw std::invalid_argument("Missing integer value after --top-keys.");
       }
-      options.topKeys = std::stoi(argv[++index]);
+      options.topKeys = parseStrictInt(argv[++index], "top-key count");
       if (options.topKeys <= 0) {
         throw std::invalid_argument("Top-key count must be positive.");
       }
@@ -1372,6 +1372,27 @@ bool runSelfTest() {
   requiresInvalid("2x,3");
   requiresInvalid("2-3x");
   requiresInvalid("2--3");
+
+  auto requiresInvalidOption = [&require](const std::vector<std::string>& arguments) {
+    std::vector<std::vector<char>> storage;
+    std::vector<char*> argv;
+    storage.reserve(arguments.size());
+    argv.reserve(arguments.size());
+    for (const std::string& argument : arguments) {
+      storage.emplace_back(argument.begin(), argument.end());
+      storage.back().push_back('\0');
+      argv.push_back(storage.back().data());
+    }
+    try {
+      (void)parseOptions(static_cast<int>(argv.size()), argv.data());
+    } catch (const std::invalid_argument&) {
+      return;
+    }
+    require(false, "Malformed command-line numeric input should be rejected.");
+  };
+  requiresInvalidOption({"cache_policy_sim", "sample_trace.txt", "3", "--phase-window", "12x"});
+  requiresInvalidOption({"cache_policy_sim", "sample_trace.txt", "3", "--phase-warmup", "2.5"});
+  requiresInvalidOption({"cache_policy_sim", "sample_trace.txt", "3", "--top-keys", "8tail"});
 
   std::istringstream traceStream(std::string("\xEF\xBB\xBF") + "1,2,3\n2 1");
   const std::vector<int> parsedTrace = parseTrace(traceStream);
