@@ -49,6 +49,19 @@ int parseStrictInt(const std::string& raw, const std::string& label) {
   return value;
 }
 
+long long parseStrictLongLong(const std::string& raw, const std::string& label) {
+  if (raw.empty()) throw std::invalid_argument("Invalid " + label + ".");
+  size_t parsed = 0;
+  long long value = 0;
+  try {
+    value = std::stoll(raw, &parsed);
+  } catch (const std::exception&) {
+    throw std::invalid_argument("Invalid " + label + ".");
+  }
+  if (parsed != raw.size()) throw std::invalid_argument("Invalid " + label + ".");
+  return value;
+}
+
 struct OptDiagnostics {
   size_t nextUseSlots = 0;
   size_t preprocessingKeys = 0;
@@ -221,11 +234,13 @@ std::vector<int> parseTrace(std::istream& input) {
         static_cast<unsigned char>(line[2]) == 0xBF) {
       line.erase(0, 3);
     }
+    const size_t comment = line.find('#');
+    if (comment != std::string::npos) line.erase(comment);
     std::replace(line.begin(), line.end(), ',', ' ');
     std::stringstream ss(line);
-    int value = 0;
-    while (ss >> value) {
-      trace.push_back(value);
+    std::string token;
+    while (ss >> token) {
+      trace.push_back(parseStrictInt(token, "trace key"));
     }
   }
   return trace;
@@ -241,10 +256,15 @@ KeyBytes parseKeyBytes(std::istream& input) {
     if (comment != std::string::npos) line.erase(comment);
     std::replace(line.begin(), line.end(), ',', ' ');
     std::stringstream ss(line);
-    int key = 0;
-    long long bytes = 0;
-    if (!(ss >> key)) continue;
-    if (!(ss >> bytes) || bytes <= 0) {
+    std::string keyToken;
+    std::string bytesToken;
+    if (!(ss >> keyToken)) continue;
+    if (!(ss >> bytesToken)) {
+      throw std::invalid_argument("Invalid key-byte row at line " + std::to_string(lineNumber) + ".");
+    }
+    const int key = parseStrictInt(keyToken, "key-byte key");
+    const long long bytes = parseStrictLongLong(bytesToken, "key-byte size");
+    if (bytes <= 0) {
       throw std::invalid_argument("Invalid key-byte row at line " + std::to_string(lineNumber) + ".");
     }
     std::string extra;
@@ -1393,6 +1413,24 @@ bool runSelfTest() {
   requiresInvalidOption({"cache_policy_sim", "sample_trace.txt", "3", "--phase-window", "12x"});
   requiresInvalidOption({"cache_policy_sim", "sample_trace.txt", "3", "--phase-warmup", "2.5"});
   requiresInvalidOption({"cache_policy_sim", "sample_trace.txt", "3", "--top-keys", "8tail"});
+
+  auto requiresInvalidText = [&require](const std::string& text, const std::string& message,
+                                        const auto& parser) {
+    try {
+      parser(text);
+    } catch (const std::invalid_argument&) {
+      return;
+    }
+    require(false, message);
+  };
+  requiresInvalidText("1 2x 3", "Malformed trace key input should be rejected.", [](const std::string& text) {
+    std::istringstream input(text);
+    (void)parseTrace(input);
+  });
+  requiresInvalidText("1 4096tail", "Malformed key-byte input should be rejected.", [](const std::string& text) {
+    std::istringstream input(text);
+    (void)parseKeyBytes(input);
+  });
 
   std::istringstream traceStream(std::string("\xEF\xBB\xBF") + "1,2,3\n2 1");
   const std::vector<int> parsedTrace = parseTrace(traceStream);
